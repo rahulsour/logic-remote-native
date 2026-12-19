@@ -13,26 +13,28 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
       - name: Build debug APK
-        working-directory: android
+        working-directory: logic-remote-native/android
         run: gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: LogicRemote-android-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: logic-remote-native/android/app/build/outputs/apk/debug/app-debug.apk
 
   mac:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - name: Build Mac app
-        working-directory: mac
+        working-directory: logic-remote-native/mac
         run: bash build_app.sh
       - uses: actions/upload-artifact@v4
         with:
           name: LogicRemote-mac-app
-          path: mac/build/LogicRemote.zip
+          path: logic-remote-native/mac/build/LogicRemote.zip
