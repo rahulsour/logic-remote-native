@@ -2,10 +2,10 @@
 
 Control Logic Pro on your Mac from an Android phone. Two native apps:
 
-- **mac/**: a menu bar app (Swift). Creates a MIDI input called "Logic Remote" and listens for your phone.
+- **mac/**: a menu bar app (Swift). Creates paired virtual MIDI ports called "Logic Remote" for two-way communication with Logic Pro and listens for your phone.
 - **android/**: the controller app (Kotlin, Jetpack Compose). Finds the Mac automatically on your Wi-Fi.
 
-The phone shows transport buttons (Rewind, Stop, Play, Record, Fast-forward), 8 faders with Mute and Solo, and Cycle, Metronome, Undo, Redo, and marker buttons.
+The phone shows large Stop, Play, and Record buttons, plus Master, Stereo Out, and Selected Track faders with Mute and Solo controls.
 
 ## Get the apps built (no Xcode or Android Studio needed)
 
@@ -42,32 +42,30 @@ A slider icon appears in the menu bar. Allow incoming connections if macOS asks.
 **Transport buttons** use MIDI Machine Control. In Logic: File > Project Settings > Synchronization > MIDI,
 turn on **Listen to MMC Input**.
 
-**Everything else** sends MIDI CC on channel 1. Bind each control with Learn Assignment:
+**Selected Track fader, Mute, and Solo** use Mackie Control feedback so the phone follows the selected channel strip. Configure Logic Pro once:
 
-1. Logic Pro > Control Surfaces > Learn Assignment (Cmd+L)
-2. Click the Logic control (a channel fader, a mute button, a key command)
-3. Move or tap the matching control on the phone
-4. Press Cmd+L again
+1. Start Logic Remote on the Mac.
+2. In Logic Pro, open **Control Surfaces > Setup**, choose **New > Install**, and add **Mackie Control**.
+3. Assign the Mackie Control MIDI input and output to the **Logic Remote** virtual ports.
+
+The Selected Track strip follows Logic's selected channel strip within the active Mackie Control bank. The Master fader uses the MCU master fader. **Stereo Out fader, Master Mute/Solo, and Stereo Out Mute/Solo** use MIDI CC on channel 1; bind them using Learn Assignment (Cmd+L):
+
+1. Click the Logic control you want to bind.
+2. Move or tap its corresponding phone control.
+3. Press Cmd+L again.
 
 | Control | MIDI CC |
 | --- | --- |
-| Faders 1-8 | 20-27 |
-| Mute 1-8 | 40-47 |
-| Solo 1-8 | 50-57 |
-| Cycle | 80 |
-| Metronome | 81 |
-| Undo | 82 |
-| Redo | 83 |
-| Previous marker | 84 |
-| Next marker | 85 |
+| Stereo Out fader | 21 |
+| Master Mute / Stereo Out Mute | 40 / 41 |
+| Master Solo / Stereo Out Solo | 50 / 51 |
 
-Double-tap a fader to reset it to 0.
+Double-tap a fader to reset it to 0. The phone receives fader and button LED feedback from Logic; if no track is selected in the MCU bank, the Selected Track fader is disabled until a track is selected.
 
 ## How it works
 
-The phone opens a TCP connection to the Mac (port 48800, advertised over Bonjour as `_logicremote._tcp`).
-Each message is one length byte followed by raw MIDI bytes. The Mac app only forwards note on/off, control change,
-and the five MMC transport commands, and drops everything else.
+The phone opens a bidirectional TCP connection to the Mac (port 48800, advertised over Bonjour as `_logicremote._tcp`).
+Each message is one length byte followed by raw MIDI bytes. The Mac forwards the phone's permitted control and transport messages to Logic and relays Logic's Mackie Control feedback back to the phone.
 
 There is no password, so anyone on your Wi-Fi who knows the protocol could send those messages. Use a network you trust.
 

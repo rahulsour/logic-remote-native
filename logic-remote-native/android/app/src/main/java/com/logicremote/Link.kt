@@ -7,15 +7,24 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
+
+data class ControlSurfaceFeedback(
+    val selectedStrip: Int? = null,
+    val faderValues: List<Int?> = List(9) { null },
+    val muteStates: List<Boolean> = List(8) { false },
+    val soloStates: List<Boolean> = List(8) { false }
+)
 
 /**
  * Connection to the Mac app. Finds it over Bonjour (NSD) unless a manual IP is set,
@@ -36,6 +45,10 @@ class Link(context: Context, private val scope: CoroutineScope) {
 
     private val _status = MutableStateFlow("Looking for your Mac…")
     val status: StateFlow<String> = _status
+
+    private val _controlSurfaceFeedback = MutableStateFlow(ControlSurfaceFeedback())
+    val controlSurfaceFeedback: StateFlow<ControlSurfaceFeedback> = _controlSurfaceFeedback
+    private val feedbackParser = McuFeedbackParser(::handleFeedback)
 
     @Volatile private var manualHost: String? = null
     @Volatile private var discovered: Pair<String, Int>? = null
@@ -58,6 +71,17 @@ class Link(context: Context, private val scope: CoroutineScope) {
     }
 
     fun cc(number: Int, value: Int, channel: Int = 0) = send(0xB0 or channel, number, value)
+
+    fun mcuButton(note: Int, pressed: Boolean) = send(0x90, note, if (pressed) 0x7F else 0)
+
+    fun mcuFader(channel: Int, value: Int) {
+        require(channel in 0..8)
+        val value14 = (value.coerceIn(0, 127) * 16383 + 63) / 127
+        val touchNote = 0x68 + channel
+        send(0x90, touchNote, 0x7F)
+        send(0xE0 or channel, value14 and 0x7F, value14 shr 7)
+        send(0x90, touchNote, 0)
+    }
 
     /** MIDI Machine Control: 0x01 stop, 0x02 play, 0x04 ffwd, 0x05 rewind, 0x06 record. */
     fun mmc(command: Int) = send(0xF0, 0x7F, 0x7F, 0x06, command, 0xF7)
@@ -84,6 +108,7 @@ class Link(context: Context, private val scope: CoroutineScope) {
                     // fall through and retry
                 }
                 _connected.value = false
+                _controlSurfaceFeedback.value = ControlSurfaceFeedback()
                 if (isActive) {
                     _status.value = "Reconnecting…"
                     delay(1000)
@@ -106,14 +131,77 @@ class Link(context: Context, private val scope: CoroutineScope) {
             socket.tcpNoDelay = true
             socket.connect(InetSocketAddress(target.first, target.second), 3000)
             while (queue.tryReceive().isSuccess) { /* drop messages queued while offline */ }
+            val reader = scope.launch(Dispatchers.IO) { readFeedback(socket) }
             _connected.value = true
             _status.value = "Connected to ${target.first}"
             val out = socket.getOutputStream()
-            while (currentTarget() == target) {
-                // Send a keepalive every 2s so a dead connection is noticed quickly.
-                val msg = withTimeoutOrNull(2000) { queue.receive() } ?: byteArrayOf(0xFE.toByte())
-                out.write(byteArrayOf(msg.size.toByte()) + msg)
-                out.flush()
+            try {
+                while (currentTarget() == target) {
+                    // Send a keepalive every 2s so a dead connection is noticed quickly.
+                    val msg = withTimeoutOrNull(2000) { queue.receive() } ?: byteArrayOf(0xFE.toByte())
+                    out.write(byteArrayOf(msg.size.toByte()) + msg)
+                    out.flush()
+                }
+            } finally {
+                reader.cancel()
+            }
+        }
+    }
+
+    private fun readFeedback(socket: Socket) {
+        try {
+            val input = socket.getInputStream()
+            while (true) {
+                val length = input.read()
+                if (length < 0) return
+                val message = ByteArray(length)
+                var offset = 0
+                while (offset < length) {
+                    val count = input.read(message, offset, length - offset)
+                    if (count < 0) return
+                    offset += count
+                }
+                feedbackParser.feed(message)
+            }
+        } catch (e: IOException) {
+            if (job?.isActive == true) _status.value = "Reconnecting…"
+        }
+    }
+
+    private fun handleFeedback(status: Int, first: Int, second: Int) {
+        when (status and 0xF0) {
+            0xE0 -> {
+                val channel = status and 0x0F
+                if (channel <= 8) {
+                    val value14 = first or (second shl 7)
+                    val value = (value14 * 127 + 8191) / 16383
+                    _controlSurfaceFeedback.update { current ->
+                        current.copy(faderValues = current.faderValues.toMutableList().also { it[channel] = value })
+                    }
+                }
+            }
+            0x80, 0x90 -> {
+                val isOn = (status and 0xF0) == 0x90 && second > 0
+                when (first) {
+                    in 0x08..0x0F -> {
+                        val strip = first - 0x08
+                        _controlSurfaceFeedback.update { current ->
+                            current.copy(soloStates = current.soloStates.toMutableList().also { it[strip] = isOn })
+                        }
+                    }
+                    in 0x10..0x17 -> {
+                        val strip = first - 0x10
+                        _controlSurfaceFeedback.update { current ->
+                            current.copy(muteStates = current.muteStates.toMutableList().also { it[strip] = isOn })
+                        }
+                    }
+                    in 0x18..0x1F -> {
+                        val strip = first - 0x18
+                        _controlSurfaceFeedback.update { current ->
+                            current.copy(selectedStrip = if (isOn) strip else current.selectedStrip.takeUnless { it == strip })
+                        }
+                    }
+                }
             }
         }
     }
@@ -158,5 +246,36 @@ class Link(context: Context, private val scope: CoroutineScope) {
                 discovered = host to serviceInfo.port
             }
         })
+    }
+
+    private class McuFeedbackParser(private val onMessage: (Int, Int, Int) -> Unit) {
+        private var runningStatus = -1
+        private val data = ArrayList<Int>(2)
+
+        fun feed(bytes: ByteArray) {
+            for (rawByte in bytes) {
+                val byte = rawByte.toInt() and 0xFF
+                when {
+                    byte >= 0xF8 -> continue
+                    byte >= 0xF0 -> {
+                        runningStatus = -1
+                        data.clear()
+                    }
+                    byte >= 0x80 -> {
+                        runningStatus = byte
+                        data.clear()
+                    }
+                    runningStatus >= 0 -> {
+                        data.add(byte)
+                        val status = runningStatus and 0xF0
+                        val expected = if (status == 0xC0 || status == 0xD0) 1 else 2
+                        if (data.size == expected) {
+                            onMessage(runningStatus, data[0], data.getOrElse(1) { 0 })
+                            data.clear()
+                        }
+                    }
+                }
+            }
+        }
     }
 }

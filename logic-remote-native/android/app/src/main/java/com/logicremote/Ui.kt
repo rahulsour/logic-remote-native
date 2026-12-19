@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -29,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -53,25 +53,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
-// ---- MIDI map (channel 1). Bind these in Logic with Learn Assignment (Cmd+L). ----
-const val CC_FADER = 20   // faders 1-8 -> CC 20..27
-const val CC_MUTE = 40    // mute 1-8   -> CC 40..47
-const val CC_SOLO = 50    // solo 1-8   -> CC 50..57
+const val CC_FADER = 20
+const val CC_MUTE = 40
+const val CC_SOLO = 50
 
 const val MMC_STOP = 0x01
 const val MMC_PLAY = 0x02
-const val MMC_FFWD = 0x04
-const val MMC_REWIND = 0x05
 const val MMC_RECORD = 0x06
 
-private val Bg = Color(0xFF111418)
-private val Panel = Color(0xFF1A1F26)
-private val TextC = Color(0xFFE8ECF1)
-private val Dim = Color(0xFF8A94A3)
-private val Accent = Color(0xFF4DA3FF)
-private val Rec = Color(0xFFFF4D5E)
-private val Play = Color(0xFF3DDC84)
-private val Warn = Color(0xFFFFB84D)
+private val Bg = Color(0xFF101216)
+private val Panel = Color(0xFF1B1F25)
+private val Track = Color(0xFF252A32)
+private val TextC = Color(0xFFF1F3F5)
+private val Dim = Color(0xFF9AA3AE)
+private val Accent = Color(0xFF56A8FF)
+private val Rec = Color(0xFFFF5364)
+private val Play = Color(0xFF45D483)
+private val Warn = Color(0xFFFFC45C)
 
 @Composable
 fun RemoteTheme(content: @Composable () -> Unit) {
@@ -85,36 +83,61 @@ fun RemoteTheme(content: @Composable () -> Unit) {
 fun RemoteScreen(link: Link, prefs: SharedPreferences) {
     val connected by link.connected.collectAsState()
     val status by link.status.collectAsState()
+    val feedback by link.controlSurfaceFeedback.collectAsState()
     var showDialog by remember { mutableStateOf(false) }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     Column(
-        Modifier
-            .fillMaxSize()
-            .background(Bg)
-            .systemBarsPadding()
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        Modifier.fillMaxSize().background(Bg).systemBarsPadding().padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (landscape) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                StatusChip(connected, status, Modifier.width(190.dp)) { showDialog = true }
-                Transport(link, Modifier.weight(1f))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StatusChip(connected, status, Modifier.weight(1f)) { showDialog = true }
+                Transport(link, Modifier.weight(1.7f))
             }
         } else {
             StatusChip(connected, status, Modifier.fillMaxWidth()) { showDialog = true }
             Transport(link, Modifier.fillMaxWidth())
         }
 
-        Extras(link)
-
         Row(
-            Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            Modifier.weight(1f).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            repeat(8) { i -> Strip(i, link, Modifier.weight(1f)) }
+            FaderStrip(
+                label = "MASTER",
+                modifier = Modifier.weight(1f),
+                remoteValue = feedback.faderValues[8],
+                onFader = { link.mcuFader(8, it) },
+                onMute = { link.cc(CC_MUTE, if (it) 127 else 0) },
+                onSolo = { link.cc(CC_SOLO, if (it) 127 else 0) }
+            )
+            FaderStrip(
+                label = "STEREO OUT",
+                modifier = Modifier.weight(1f),
+                onFader = { link.cc(CC_FADER + 1, it) },
+                onMute = { link.cc(CC_MUTE + 1, if (it) 127 else 0) },
+                onSolo = { link.cc(CC_SOLO + 1, if (it) 127 else 0) }
+            )
+            val selectedStrip = feedback.selectedStrip
+            FaderStrip(
+                label = "SELECTED TRACK",
+                detail = selectedStrip?.let { "TRACK ${it + 1}" } ?: "SELECT IN LOGIC",
+                modifier = Modifier.weight(1f),
+                remoteValue = selectedStrip?.let { feedback.faderValues[it] },
+                remoteMute = selectedStrip?.let { feedback.muteStates[it] },
+                remoteSolo = selectedStrip?.let { feedback.soloStates[it] },
+                selectedStrip = selectedStrip,
+                requiresSelection = true,
+                onFader = { value -> selectedStrip?.let { link.mcuFader(it, value) } },
+                onMute = { enabled -> selectedStrip?.let { link.mcuButton(0x10 + it, enabled) } },
+                onSolo = { enabled -> selectedStrip?.let { link.mcuButton(0x08 + it, enabled) } }
+            )
         }
     }
 
@@ -132,203 +155,195 @@ fun RemoteScreen(link: Link, prefs: SharedPreferences) {
 }
 
 @Composable
-fun StatusChip(connected: Boolean, text: String, modifier: Modifier, onClick: () -> Unit) {
+private fun StatusChip(connected: Boolean, text: String, modifier: Modifier, onClick: () -> Unit) {
     Row(
-        modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(Panel)
+        modifier.clip(RoundedCornerShape(18.dp)).background(Panel)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Box(
-            Modifier
-                .size(10.dp)
-                .clip(CircleShape)
-                .background(if (connected) Play else Rec)
-        )
-        Text(text, color = Dim, fontSize = 12.sp, maxLines = 1)
+        Box(Modifier.size(12.dp).clip(CircleShape).background(if (connected) Play else Rec))
+        Text(text, color = Dim, fontSize = 14.sp, maxLines = 1)
     }
 }
 
 @Composable
-fun Transport(link: Link, modifier: Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val h = Modifier
-            .weight(1f)
-            .height(56.dp)
-        PressButton("◀◀", h) { link.mmc(MMC_REWIND) }
-        PressButton("■ Stop", h, activeColor = Warn) { link.mmc(MMC_STOP) }
-        PressButton("▶ Play", h, activeColor = Play) { link.mmc(MMC_PLAY) }
-        PressButton("● Rec", h, activeColor = Rec) { link.mmc(MMC_RECORD) }
-        PressButton("▶▶", h) { link.mmc(MMC_FFWD) }
+private fun Transport(link: Link, modifier: Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val buttonModifier = Modifier.weight(1f).height(64.dp)
+        PressButton("■  STOP", buttonModifier, activeColor = Warn) { link.mmc(MMC_STOP) }
+        PressButton("▶  PLAY", buttonModifier, activeColor = Play) { link.mmc(MMC_PLAY) }
+        PressButton("●  RECORD", buttonModifier, activeColor = Rec) { link.mmc(MMC_RECORD) }
     }
 }
 
 @Composable
-fun Extras(link: Link) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val h = Modifier
-            .weight(1f)
-            .height(44.dp)
-        ExtraButton("Cycle", 80, toggle = true, link = link, modifier = h)
-        ExtraButton("Metro", 81, toggle = true, link = link, modifier = h)
-        ExtraButton("Undo", 82, toggle = false, link = link, modifier = h)
-        ExtraButton("Redo", 83, toggle = false, link = link, modifier = h)
-        ExtraButton("◀ Mkr", 84, toggle = false, link = link, modifier = h)
-        ExtraButton("Mkr ▶", 85, toggle = false, link = link, modifier = h)
-    }
-}
-
-@Composable
-fun ExtraButton(label: String, cc: Int, toggle: Boolean, link: Link, modifier: Modifier) {
-    var on by remember { mutableStateOf(false) }
-    if (toggle) {
-        PressButton(label, modifier, active = on, fontSize = 12.sp, onDown = {
-            on = !on
-            link.cc(cc, if (on) 127 else 0)
-        })
-    } else {
-        PressButton(label, modifier, fontSize = 12.sp, onDown = { link.cc(cc, 127) }, onUp = { link.cc(cc, 0) })
-    }
-}
-
-@Composable
-fun Strip(index: Int, link: Link, modifier: Modifier) {
+private fun FaderStrip(
+    label: String,
+    modifier: Modifier,
+    detail: String? = null,
+    remoteValue: Int? = null,
+    remoteMute: Boolean? = null,
+    remoteSolo: Boolean? = null,
+    selectedStrip: Int? = null,
+    requiresSelection: Boolean = false,
+    onFader: (Int) -> Unit,
+    onMute: (Boolean) -> Unit,
+    onSolo: (Boolean) -> Unit
+) {
     var value by remember { mutableIntStateOf(0) }
     var muted by remember { mutableStateOf(false) }
     var solo by remember { mutableStateOf(false) }
+    LaunchedEffect(remoteValue, selectedStrip) {
+        value = remoteValue ?: 0
+    }
+    LaunchedEffect(remoteMute, selectedStrip) {
+        if (remoteMute != null) muted = remoteMute
+    }
+    LaunchedEffect(remoteSolo, selectedStrip) {
+        if (remoteSolo != null) solo = remoteSolo
+    }
 
     Column(
-        modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(Panel)
-            .padding(4.dp),
+        modifier.clip(RoundedCornerShape(18.dp)).background(Panel).padding(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text("CH ${index + 1}", color = Dim, fontSize = 10.sp)
+        Text(
+            label,
+            color = TextC,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            maxLines = 1
+        )
+        if (detail != null) Text(detail, color = Dim, fontSize = 10.sp, maxLines = 1)
         Fader(
             value = value,
-            onChange = { nv ->
-                if (nv != value) {
-                    value = nv
-                    link.cc(CC_FADER + index, nv)
+            onChange = { next ->
+                if (next != value) {
+                    value = next
+                    onFader(next)
                 }
             },
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            enabled = !requiresSelection || selectedStrip != null
         )
-        Text("$value", color = TextC, fontSize = 11.sp)
-        PressButton(
-            "M", Modifier.fillMaxWidth().height(34.dp),
-            active = muted, activeColor = Warn, fontSize = 12.sp,
-            onDown = {
-                muted = !muted
-                link.cc(CC_MUTE + index, if (muted) 127 else 0)
-            }
-        )
-        PressButton(
-            "S", Modifier.fillMaxWidth().height(34.dp),
-            active = solo, activeColor = Play, fontSize = 12.sp,
-            onDown = {
-                solo = !solo
-                link.cc(CC_SOLO + index, if (solo) 127 else 0)
-            }
-        )
+        Text("$value", color = Dim, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PressButton(
+                "MUTE",
+                Modifier.weight(1f).height(52.dp),
+                active = muted,
+                activeColor = Warn,
+                fontSize = 11.sp,
+                enabled = !requiresSelection || selectedStrip != null,
+                onDown = {
+                    muted = !muted
+                    onMute(muted)
+                }
+            )
+            PressButton(
+                "SOLO",
+                Modifier.weight(1f).height(52.dp),
+                active = solo,
+                activeColor = Play,
+                fontSize = 11.sp,
+                enabled = !requiresSelection || selectedStrip != null,
+                onDown = {
+                    solo = !solo
+                    onSolo(solo)
+                }
+            )
+        }
     }
 }
 
-/** Vertical fader, 0..127. Touch anywhere to jump, drag to move, double-tap to reset to 0. */
 @Composable
-fun Fader(value: Int, onChange: (Int) -> Unit, modifier: Modifier) {
+private fun Fader(value: Int, onChange: (Int) -> Unit, modifier: Modifier, enabled: Boolean = true) {
     val currentOnChange by rememberUpdatedState(onChange)
     var lastDown by remember { mutableLongStateOf(0L) }
+    val touchModifier = if (enabled) Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            down.consume()
+            val height = size.height.toFloat()
+            fun toValue(y: Float) = ((1f - y / height) * 127f).roundToInt().coerceIn(0, 127)
+
+            if (down.uptimeMillis - lastDown < 280) {
+                currentOnChange(0)
+            } else {
+                currentOnChange(toValue(down.position.y))
+            }
+            lastDown = down.uptimeMillis
+
+            do {
+                val event = awaitPointerEvent()
+                event.changes.forEach { change ->
+                    if (change.pressed) {
+                        currentOnChange(toValue(change.position.y))
+                        change.consume()
+                    }
+                }
+            } while (event.changes.any { it.pressed })
+        }
+    } else Modifier
 
     Canvas(
-        modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF0E1217))
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    down.consume()
-                    val h = size.height.toFloat()
-                    fun toValue(y: Float): Int = ((1f - y / h) * 127f).roundToInt().coerceIn(0, 127)
-
-                    if (down.uptimeMillis - lastDown < 280) {
-                        currentOnChange(0)
-                    } else {
-                        currentOnChange(toValue(down.position.y))
-                    }
-                    lastDown = down.uptimeMillis
-
-                    do {
-                        val event = awaitPointerEvent()
-                        event.changes.forEach { change ->
-                            if (change.pressed) {
-                                currentOnChange(toValue(change.position.y))
-                                change.consume()
-                            }
-                        }
-                    } while (event.changes.any { it.pressed })
-                }
-            }
+        modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF0D1014)).then(touchModifier)
     ) {
-        val y = size.height * (1f - value / 127f)
-        drawRect(Accent, topLeft = Offset(0f, y), size = Size(size.width, size.height - y))
-        val capH = 14.dp.toPx()
-        val capTop = (y - capH / 2).coerceIn(0f, size.height - capH)
+        val position = size.height * (1f - value / 127f)
+        drawRect(Accent.copy(alpha = 0.32f), size = Size(size.width, size.height))
+        drawRect(Accent, topLeft = Offset(0f, position), size = Size(size.width, size.height - position))
+        val capHeight = 24.dp.toPx()
+        val capTop = (position - capHeight / 2).coerceIn(0f, size.height - capHeight)
         drawRoundRect(
-            Color(0xFFE8ECF1),
-            topLeft = Offset(4.dp.toPx(), capTop),
-            size = Size(size.width - 8.dp.toPx(), capH),
-            cornerRadius = CornerRadius(4.dp.toPx())
+            Color(0xFFF3F5F7),
+            topLeft = Offset(5.dp.toPx(), capTop),
+            size = Size(size.width - 10.dp.toPx(), capHeight),
+            cornerRadius = CornerRadius(6.dp.toPx())
         )
     }
 }
 
 @Composable
-fun PressButton(
+private fun PressButton(
     label: String,
-    modifier: Modifier = Modifier,
+    modifier: Modifier,
     active: Boolean = false,
     activeColor: Color = Accent,
     fontSize: androidx.compose.ui.unit.TextUnit = 15.sp,
-    onUp: () -> Unit = {},
+    enabled: Boolean = true,
     onDown: () -> Unit
 ) {
     var down by remember { mutableStateOf(false) }
     val view = LocalView.current
     val currentDown by rememberUpdatedState(onDown)
-    val currentUp by rememberUpdatedState(onUp)
-    val lit = down || active
+    val lit = enabled && (down || active)
+    val touchModifier = if (enabled) Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            val pointer = awaitFirstDown()
+            pointer.consume()
+            down = true
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            currentDown()
+            waitForUpOrCancellation()
+            down = false
+        }
+    } else Modifier
 
     Box(
-        modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (lit) activeColor else Panel)
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val d = awaitFirstDown()
-                    d.consume()
-                    down = true
-                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    currentDown()
-                    waitForUpOrCancellation()
-                    down = false
-                    currentUp()
-                }
-            },
+        modifier.clip(RoundedCornerShape(14.dp))
+            .background(if (!enabled) Color(0xFF20242A) else if (lit) activeColor else Track)
+            .then(touchModifier),
         contentAlignment = Alignment.Center
     ) {
         Text(
             label,
-            color = if (lit) Color(0xFF06121F) else TextC,
+            color = if (!enabled) Dim else if (lit) Color(0xFF08131D) else TextC,
             fontSize = fontSize,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
             maxLines = 1
         )
@@ -336,14 +351,17 @@ fun PressButton(
 }
 
 @Composable
-fun HostDialog(initial: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+private fun HostDialog(initial: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
     var text by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Mac address") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Leave blank to find your Mac automatically. If that fails, enter its IP address, e.g. 192.168.1.20", fontSize = 13.sp)
+                Text(
+                    "Leave blank to find your Mac automatically. If that fails, enter its IP address, e.g. 192.168.1.20",
+                    fontSize = 13.sp
+                )
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },

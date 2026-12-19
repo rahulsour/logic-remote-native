@@ -20,6 +20,11 @@ final class RemoteServer: ObservableObject {
     private let midi = MIDIOut()
 
     func start() {
+        midi.onReceive = { [weak self] bytes in
+            DispatchQueue.main.async {
+                self?.broadcastMIDI(bytes)
+            }
+        }
         do {
             let params = NWParameters.tcp
             if let tcp = params.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options {
@@ -79,6 +84,26 @@ final class RemoteServer: ObservableObject {
         }
     }
 
+    private func broadcastMIDI(_ bytes: [UInt8]) {
+        guard !bytes.isEmpty else { return }
+        var offset = 0
+        while offset < bytes.count {
+            let end = min(offset + 255, bytes.count)
+            let chunk = Array(bytes[offset..<end])
+            let frame = Data([UInt8(chunk.count)] + chunk)
+            for peer in Array(peers.values) {
+                peer.conn.send(content: frame, completion: .contentProcessed { [weak self, weak peer] error in
+                    guard let self, let peer, error != nil else { return }
+                    DispatchQueue.main.async {
+                        peer.conn.cancel()
+                        self.drop(peer)
+                    }
+                })
+            }
+            offset = end
+        }
+    }
+
     private func drain(_ peer: Peer) {
         while let len = peer.buffer.first.map({ Int($0) }) {
             if len == 0 || len > 16 {          // malformed stream: hang up
@@ -93,12 +118,14 @@ final class RemoteServer: ObservableObject {
         }
     }
 
-    /// Allow only: note on/off, control change, and the MMC transport commands.
+    /// Allow only note/button, fader, control-change, and MMC transport messages.
     static func isAllowed(_ m: [UInt8]) -> Bool {
         guard let status = m.first else { return false }
         switch status & 0xF0 {
         case 0xB0, 0x90, 0x80:
             return m.count == 3 && m[1] < 0x80 && m[2] < 0x80
+        case 0xE0:
+            return m.count == 3 && (status & 0x0F) <= 8 && m[1] < 0x80 && m[2] < 0x80
         default:
             break
         }
