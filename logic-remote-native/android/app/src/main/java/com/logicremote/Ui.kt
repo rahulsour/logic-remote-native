@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.weight
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -35,6 +38,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberScrollState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,14 +56,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
-
-const val CC_FADER = 20
-const val CC_MUTE = 40
-const val CC_SOLO = 50
-
-const val MMC_STOP = 0x01
-const val MMC_PLAY = 0x02
-const val MMC_RECORD = 0x06
 
 private val Bg = Color(0xFF101216)
 private val Panel = Color(0xFF1B1F25)
@@ -86,19 +82,21 @@ fun RemoteScreen(link: Link, prefs: SharedPreferences) {
     val feedback by link.controlSurfaceFeedback.collectAsState()
     var showDialog by remember { mutableStateOf(false) }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    var assignmentMode by remember { mutableIntStateOf(0x28) }
+    val selectedStrip = feedback.selectedStrip
 
     Column(
-        Modifier.fillMaxSize().background(Bg).systemBarsPadding().padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        Modifier.fillMaxSize().background(Bg).systemBarsPadding().padding(if (landscape) 8.dp else 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (landscape) {
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                StatusChip(connected, status, Modifier.weight(1f)) { showDialog = true }
-                Transport(link, Modifier.weight(1.7f))
+                StatusChip(connected, status, Modifier.width(150.dp)) { showDialog = true }
+                Transport(link, Modifier.weight(1f))
             }
         } else {
             StatusChip(connected, status, Modifier.fillMaxWidth()) { showDialog = true }
@@ -106,38 +104,71 @@ fun RemoteScreen(link: Link, prefs: SharedPreferences) {
         }
 
         Row(
-            Modifier.weight(1f).fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            AssignmentModes(link, feedback.assignmentMode ?: assignmentMode) { assignmentMode = it }
+        }
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ControlButton("BANK −", 0x2E, link, Modifier.weight(1f))
+            ControlButton("BANK +", 0x2F, link, Modifier.weight(1f))
+            ControlButton("CH −", 0x30, link, Modifier.weight(1f))
+            ControlButton("CH +", 0x31, link, Modifier.weight(1f))
+        }
+
+        Row(
+            Modifier.weight(1f).fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             FaderStrip(
                 label = "MASTER",
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.width(108.dp).fillMaxSize(),
                 remoteValue = feedback.faderValues[8],
-                onFader = { link.mcuFader(8, it) },
-                onMute = { link.cc(CC_MUTE, if (it) 127 else 0) },
-                onSolo = { link.cc(CC_SOLO, if (it) 127 else 0) }
+                onFader = { link.mcuFader(8, it) }
             )
-            FaderStrip(
-                label = "STEREO OUT",
-                modifier = Modifier.weight(1f),
-                onFader = { link.cc(CC_FADER + 1, it) },
-                onMute = { link.cc(CC_MUTE + 1, if (it) 127 else 0) },
-                onSolo = { link.cc(CC_SOLO + 1, if (it) 127 else 0) }
+            repeat(8) { strip ->
+                FaderStrip(
+                    label = "TRACK ${strip + 1}",
+                    modifier = Modifier.width(112.dp).fillMaxSize(),
+                    remoteValue = feedback.faderValues[strip],
+                    selected = selectedStrip == strip,
+                    muted = feedback.muteStates[strip],
+                    solo = feedback.soloStates[strip],
+                    recordArmed = feedback.recordArmStates[strip],
+                    onSelect = { link.mcuButton(0x18 + strip) },
+                    onMute = { link.mcuButton(0x10 + strip) },
+                    onSolo = { link.mcuButton(0x08 + strip) },
+                    onRecordArm = { link.mcuButton(strip) },
+                    onFader = { link.mcuFader(strip, it) }
+                )
+            }
+        }
+
+        if (selectedStrip != null) {
+            EncoderControls(
+                link = link,
+                strip = selectedStrip,
+                assignmentMode = feedback.assignmentMode ?: assignmentMode
             )
-            val selectedStrip = feedback.selectedStrip
-            FaderStrip(
-                label = "SELECTED TRACK",
-                detail = selectedStrip?.let { "TRACK ${it + 1}" } ?: "SELECT IN LOGIC",
-                modifier = Modifier.weight(1f),
-                remoteValue = selectedStrip?.let { feedback.faderValues[it] },
-                remoteMute = selectedStrip?.let { feedback.muteStates[it] },
-                remoteSolo = selectedStrip?.let { feedback.soloStates[it] },
-                selectedStrip = selectedStrip,
-                requiresSelection = true,
-                onFader = { value -> selectedStrip?.let { link.mcuFader(it, value) } },
-                onMute = { enabled -> selectedStrip?.let { link.mcuButton(0x10 + it, enabled) } },
-                onSolo = { enabled -> selectedStrip?.let { link.mcuButton(0x08 + it, enabled) } }
+        } else {
+            Text(
+                "Select a track in Logic or tap a track strip to control its encoder.",
+                color = Dim,
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
             )
+        }
+
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            AutomationControls(link, feedback.automationMode)
+            ControlButton("MARKER", 0x54, link, Modifier.width(96.dp))
+            ControlButton("DROP", 0x57, link, Modifier.width(80.dp))
         }
     }
 
@@ -170,11 +201,105 @@ private fun StatusChip(connected: Boolean, text: String, modifier: Modifier, onC
 
 @Composable
 private fun Transport(link: Link, modifier: Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        val buttonModifier = Modifier.weight(1f).height(64.dp)
-        PressButton("■  STOP", buttonModifier, activeColor = Warn) { link.mmc(MMC_STOP) }
-        PressButton("▶  PLAY", buttonModifier, activeColor = Play) { link.mmc(MMC_PLAY) }
-        PressButton("●  RECORD", buttonModifier, activeColor = Rec) { link.mmc(MMC_RECORD) }
+    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(
+            "◀◀" to 0x5B,
+            "STOP" to 0x5D,
+            "PLAY" to 0x5E,
+            "REC" to 0x5F,
+            "▶▶" to 0x5C,
+            "CYCLE" to 0x56
+        ).forEach { (label, note) ->
+            ControlButton(label, note, link, Modifier.width(82.dp).height(54.dp), when (note) {
+                0x5D -> Warn
+                0x5E -> Play
+                0x5F -> Rec
+                else -> Accent
+            })
+        }
+    }
+}
+
+@Composable
+private fun AssignmentModes(link: Link, activeMode: Int, onMode: (Int) -> Unit) {
+    listOf(
+        "TRACK" to 0x28,
+        "SEND" to 0x29,
+        "PAN" to 0x2A,
+        "PLUGIN" to 0x2B,
+        "EQ" to 0x2C,
+        "INSTR" to 0x2D,
+        "FLIP" to 0x32
+    ).forEach { (label, note) ->
+        ControlButton(
+            label,
+            note,
+            link,
+            Modifier.width(86.dp).height(42.dp),
+            active = activeMode == note,
+            onClick = { if (note != 0x32) onMode(note) }
+        )
+    }
+}
+
+@Composable
+private fun AutomationControls(link: Link, activeMode: Int?) {
+    listOf(
+        "READ" to 0x4A,
+        "WRITE" to 0x4B,
+        "TRIM" to 0x4C,
+        "TOUCH" to 0x4D,
+        "LATCH" to 0x4E
+    ).forEach { (label, note) ->
+        ControlButton(
+            label,
+            note,
+            link,
+            Modifier.width(82.dp).height(42.dp),
+            active = activeMode == note
+        )
+    }
+}
+
+@Composable
+private fun EncoderControls(link: Link, strip: Int, assignmentMode: Int) {
+    val label = when (assignmentMode) {
+        0x29 -> "SEND"
+        0x2A -> "PAN"
+        0x2B -> "PLUGIN"
+        0x2C -> "EQ"
+        0x2D -> "INSTRUMENT"
+        else -> "TRACK"
+    }
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text("$label ENCODER", color = Dim, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        ControlButton("−", null, link, Modifier.width(64.dp).height(48.dp)) {
+            link.mcuVpot(strip, -1)
+        }
+        ControlButton("PRESS", 0x20 + strip, link, Modifier.width(84.dp).height(48.dp))
+        ControlButton("+", null, link, Modifier.width(64.dp).height(48.dp)) {
+            link.mcuVpot(strip, 1)
+        }
+    }
+}
+
+@Composable
+private fun ControlButton(
+    label: String,
+    note: Int?,
+    link: Link,
+    modifier: Modifier,
+    activeColor: Color = Accent,
+    active: Boolean = false,
+    onClick: (() -> Unit)? = null
+) {
+    PressButton(label, modifier, active = active, activeColor = activeColor) {
+        if (note != null) link.mcuButton(note) else onClick?.invoke()
+        if (note != null) onClick?.invoke()
     }
 }
 
@@ -182,43 +307,38 @@ private fun Transport(link: Link, modifier: Modifier) {
 private fun FaderStrip(
     label: String,
     modifier: Modifier,
-    detail: String? = null,
     remoteValue: Int? = null,
-    remoteMute: Boolean? = null,
-    remoteSolo: Boolean? = null,
-    selectedStrip: Int? = null,
-    requiresSelection: Boolean = false,
-    onFader: (Int) -> Unit,
-    onMute: (Boolean) -> Unit,
-    onSolo: (Boolean) -> Unit
+    selected: Boolean = false,
+    muted: Boolean = false,
+    solo: Boolean = false,
+    recordArmed: Boolean = false,
+    onSelect: (() -> Unit)? = null,
+    onMute: (() -> Unit)? = null,
+    onSolo: (() -> Unit)? = null,
+    onRecordArm: (() -> Unit)? = null,
+    onFader: (Int) -> Unit
 ) {
     var value by remember { mutableIntStateOf(0) }
-    var muted by remember { mutableStateOf(false) }
-    var solo by remember { mutableStateOf(false) }
-    LaunchedEffect(remoteValue, selectedStrip) {
-        value = remoteValue ?: 0
-    }
-    LaunchedEffect(remoteMute, selectedStrip) {
-        if (remoteMute != null) muted = remoteMute
-    }
-    LaunchedEffect(remoteSolo, selectedStrip) {
-        if (remoteSolo != null) solo = remoteSolo
+    LaunchedEffect(remoteValue) {
+        if (remoteValue != null) value = remoteValue
     }
 
     Column(
         modifier.clip(RoundedCornerShape(18.dp)).background(Panel).padding(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(
-            label,
-            color = TextC,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            maxLines = 1
-        )
-        if (detail != null) Text(detail, color = Dim, fontSize = 10.sp, maxLines = 1)
+        if (onSelect == null) {
+            Text(label, color = TextC, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        } else {
+            PressButton(
+                label,
+                Modifier.fillMaxWidth().height(40.dp),
+                active = selected,
+                fontSize = 12.sp,
+                onDown = { onSelect() }
+            )
+        }
         Fader(
             value = value,
             onChange = { next ->
@@ -227,37 +347,30 @@ private fun FaderStrip(
                     onFader(next)
                 }
             },
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            enabled = !requiresSelection || selectedStrip != null
+            modifier = Modifier.weight(1f).fillMaxWidth()
         )
         Text("$value", color = Dim, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PressButton(
-                "MUTE",
-                Modifier.weight(1f).height(52.dp),
-                active = muted,
-                activeColor = Warn,
-                fontSize = 11.sp,
-                enabled = !requiresSelection || selectedStrip != null,
-                onDown = {
-                    muted = !muted
-                    onMute(muted)
-                }
-            )
-            PressButton(
-                "SOLO",
-                Modifier.weight(1f).height(52.dp),
-                active = solo,
-                activeColor = Play,
-                fontSize = 11.sp,
-                enabled = !requiresSelection || selectedStrip != null,
-                onDown = {
-                    solo = !solo
-                    onSolo(solo)
-                }
-            )
+        if (onSelect != null) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                StripButton("M", muted, Warn, onMute, Modifier.weight(1f))
+                StripButton("S", solo, Play, onSolo, Modifier.weight(1f))
+                StripButton("R", recordArmed, Rec, onRecordArm, Modifier.weight(1f))
+            }
         }
     }
+}
+
+@Composable
+private fun StripButton(label: String, active: Boolean, color: Color, onClick: (() -> Unit)?, modifier: Modifier) {
+    PressButton(
+        label,
+        modifier.height(44.dp),
+        active = active,
+        activeColor = color,
+        fontSize = 14.sp,
+        enabled = onClick != null,
+        onDown = { onClick?.invoke() }
+    )
 }
 
 @Composable

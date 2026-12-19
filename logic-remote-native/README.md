@@ -5,7 +5,7 @@ Control Logic Pro on your Mac from an Android phone. Two native apps:
 - **mac/**: a menu bar app (Swift). Creates paired virtual MIDI ports called "Logic Remote" for two-way communication with Logic Pro and listens for your phone.
 - **android/**: the controller app (Kotlin, Jetpack Compose). Finds the Mac automatically on your Wi-Fi.
 
-The phone shows large Stop, Play, and Record buttons, plus Master, Stereo Out, and Selected Track faders with Mute and Solo controls.
+The phone provides a banked eight-channel Mackie Control mixer with a Master fader, per-track fader/Mute/Solo/Record Arm/Select, transport and cycle, assignment modes for track/send/pan/plugin/EQ/instrument, selected-strip V-Pot controls, automation modes, and marker controls.
 
 ## Get the apps built (no Xcode or Android Studio needed)
 
@@ -39,28 +39,15 @@ A slider icon appears in the menu bar. Allow incoming connections if macOS asks.
 
 ## Logic Pro setup
 
-**Transport buttons** use MIDI Machine Control. In Logic: File > Project Settings > Synchronization > MIDI,
-turn on **Listen to MMC Input**.
-
-**Selected Track fader, Mute, and Solo** use Mackie Control feedback so the phone follows the selected channel strip. Configure Logic Pro once:
+All mixer, transport, encoder, automation, and navigation controls use the Mackie Control protocol; there are no per-button MIDI Learn assignments. Configure Logic Pro once:
 
 1. Start Logic Remote on the Mac.
 2. In Logic Pro, open **Control Surfaces > Setup**, choose **New > Install**, and add **Mackie Control**.
 3. Assign the Mackie Control MIDI input and output to the **Logic Remote** virtual ports.
 
-The Selected Track strip follows Logic's selected channel strip within the active Mackie Control bank. The Master fader uses the MCU master fader. **Stereo Out fader, Master Mute/Solo, and Stereo Out Mute/Solo** use MIDI CC on channel 1; bind them using Learn Assignment (Cmd+L):
+The eight track strips follow Logic's current Mackie Control bank. The master fader and each strip's Mute, Solo, Record Arm, Select, fader, and V-Pot use the surface's native controls. Logic feedback drives fader positions, button states, active strip, assignment mode, and automation mode; Mute/Solo indicators are not guessed optimistically by the phone. Use the bank/channel buttons to navigate, and tap a strip's name to select it in Logic.
 
-1. Click the Logic control you want to bind.
-2. Move or tap its corresponding phone control.
-3. Press Cmd+L again.
-
-| Control | MIDI CC |
-| --- | --- |
-| Stereo Out fader | 21 |
-| Master Mute / Stereo Out Mute | 40 / 41 |
-| Master Solo / Stereo Out Solo | 50 / 51 |
-
-Double-tap a fader to reset it to 0. The phone receives fader and button LED feedback from Logic; if no track is selected in the MCU bank, the Selected Track fader is disabled until a track is selected.
+The Track, Send, Pan, Plug-in, EQ, and Instrument buttons switch Logic's MCU assignment mode; the encoder controls then turn or press the selected strip's V-Pot. Available parameters and automation behavior depend on Logic's current selection and project. The app does not promise direct control of every individual plug-in parameter; Logic exposes the currently assigned parameter through its control-surface mode.
 
 ## How it works
 

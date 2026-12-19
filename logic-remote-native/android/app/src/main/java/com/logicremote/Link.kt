@@ -23,7 +23,10 @@ data class ControlSurfaceFeedback(
     val selectedStrip: Int? = null,
     val faderValues: List<Int?> = List(9) { null },
     val muteStates: List<Boolean> = List(8) { false },
-    val soloStates: List<Boolean> = List(8) { false }
+    val soloStates: List<Boolean> = List(8) { false },
+    val recordArmStates: List<Boolean> = List(8) { false },
+    val assignmentMode: Int? = null,
+    val automationMode: Int? = null
 )
 
 /**
@@ -72,7 +75,19 @@ class Link(context: Context, private val scope: CoroutineScope) {
 
     fun cc(number: Int, value: Int, channel: Int = 0) = send(0xB0 or channel, number, value)
 
-    fun mcuButton(note: Int, pressed: Boolean) = send(0x90, note, if (pressed) 0x7F else 0)
+    fun mcuButton(note: Int) {
+        require(note in 0..127)
+        send(0x90, note, 0x7F)
+        send(0x90, note, 0)
+    }
+
+    fun mcuVpot(index: Int, delta: Int) {
+        require(index in 0..7)
+        if (delta == 0) return
+        val amount = delta.coerceIn(-15, 15)
+        val value = if (amount < 0) 0x40 or -amount else amount
+        send(0xB0, 0x10 + index, value)
+    }
 
     fun mcuFader(channel: Int, value: Int) {
         require(channel in 0..8)
@@ -82,9 +97,6 @@ class Link(context: Context, private val scope: CoroutineScope) {
         send(0xE0 or channel, value14 and 0x7F, value14 shr 7)
         send(0x90, touchNote, 0)
     }
-
-    /** MIDI Machine Control: 0x01 stop, 0x02 play, 0x04 ffwd, 0x05 rewind, 0x06 record. */
-    fun mmc(command: Int) = send(0xF0, 0x7F, 0x7F, 0x06, command, 0xF7)
 
     // ---- lifecycle ----
 
@@ -165,6 +177,11 @@ class Link(context: Context, private val scope: CoroutineScope) {
             }
         } catch (e: IOException) {
             if (job?.isActive == true) _status.value = "Reconnecting…"
+        } finally {
+            try {
+                socket.close()
+            } catch (_: IOException) {
+            }
         }
     }
 
@@ -189,6 +206,12 @@ class Link(context: Context, private val scope: CoroutineScope) {
                             current.copy(soloStates = current.soloStates.toMutableList().also { it[strip] = isOn })
                         }
                     }
+                    in 0x00..0x07 -> {
+                        val strip = first
+                        _controlSurfaceFeedback.update { current ->
+                            current.copy(recordArmStates = current.recordArmStates.toMutableList().also { it[strip] = isOn })
+                        }
+                    }
                     in 0x10..0x17 -> {
                         val strip = first - 0x10
                         _controlSurfaceFeedback.update { current ->
@@ -199,6 +222,16 @@ class Link(context: Context, private val scope: CoroutineScope) {
                         val strip = first - 0x18
                         _controlSurfaceFeedback.update { current ->
                             current.copy(selectedStrip = if (isOn) strip else current.selectedStrip.takeUnless { it == strip })
+                        }
+                    }
+                    in 0x28..0x2D -> {
+                        _controlSurfaceFeedback.update { current ->
+                            current.copy(assignmentMode = if (isOn) first else current.assignmentMode.takeUnless { it == first })
+                        }
+                    }
+                    in 0x4A..0x4E -> {
+                        _controlSurfaceFeedback.update { current ->
+                            current.copy(automationMode = if (isOn) first else current.automationMode.takeUnless { it == first })
                         }
                     }
                 }
