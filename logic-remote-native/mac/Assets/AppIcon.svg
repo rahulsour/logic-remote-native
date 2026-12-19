@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" rx="220" fill="#0b0b0b"/>
+  <g fill="#292929">
+    <circle cx="128" cy="128" r="7"/><circle cx="256" cy="128" r="7"/><circle cx="384" cy="128" r="7"/><circle cx="512" cy="128" r="7"/><circle cx="640" cy="128" r="7"/><circle cx="768" cy="128" r="7"/><circle cx="896" cy="128" r="7"/>
+    <circle cx="128" cy="256" r="7"/><circle cx="256" cy="256" r="7"/><circle cx="384" cy="256" r="7"/><circle cx="512" cy="256" r="7"/><circle cx="640" cy="256" r="7"/><circle cx="768" cy="256" r="7"/><circle cx="896" cy="256" r="7"/>
+    <circle cx="128" cy="384" r="7"/><circle cx="256" cy="384" r="7"/><circle cx="384" cy="384" r="7"/><circle cx="512" cy="384" r="7"/><circle cx="640" cy="384" r="7"/><circle cx="768" cy="384" r="7"/><circle cx="896" cy="384" r="7"/>
+    <circle cx="128" cy="512" r="7"/><circle cx="256" cy="512" r="7"/><circle cx="384" cy="512" r="7"/><circle cx="512" cy="512" r="7"/><circle cx="640" cy="512" r="7"/><circle cx="768" cy="512" r="7"/><circle cx="896" cy="512" r="7"/>
+    <circle cx="128" cy="640" r="7"/><circle cx="256" cy="640" r="7"/><circle cx="384" cy="640" r="7"/><circle cx="512" cy="640" r="7"/><circle cx="640" cy="640" r="7"/><circle cx="768" cy="640" r="7"/><circle cx="896" cy="640" r="7"/>
+    <circle cx="128" cy="768" r="7"/><circle cx="256" cy="768" r="7"/><circle cx="384" cy="768" r="7"/><circle cx="512" cy="768" r="7"/><circle cx="640" cy="768" r="7"/><circle cx="768" cy="768" r="7"/><circle cx="896" cy="768" r="7"/>
+    <circle cx="128" cy="896" r="7"/><circle cx="256" cy="896" r="7"/><circle cx="384" cy="896" r="7"/><circle cx="512" cy="896" r="7"/><circle cx="640" cy="896" r="7"/><circle cx="768" cy="896" r="7"/><circle cx="896" cy="896" r="7"/>
+  </g>
+  <g fill="#282828">
+    <rect x="280" y="220" width="72" height="584" rx="36"/>
+    <rect x="476" y="220" width="72" height="584" rx="36"/>
+    <rect x="672" y="220" width="72" height="584" rx="36"/>
+  </g>
+  <g fill="#e63232">
+    <rect x="218" y="366" width="196" height="44" rx="18"/>
+    <rect x="414" y="560" width="196" height="44" rx="18"/>
+    <rect x="610" y="430" width="196" height="44" rx="18"/>
+    <circle cx="804" cy="214" r="22"/>
+  </g>
+  <g fill="#f4f4f4">
+    <rect x="280" y="379" width="72" height="18" rx="9"/>
+    <rect x="476" y="573" width="72" height="18" rx="9"/>
+    <rect x="672" y="443" width="72" height="18" rx="9"/>
+  </g>
+</svg>

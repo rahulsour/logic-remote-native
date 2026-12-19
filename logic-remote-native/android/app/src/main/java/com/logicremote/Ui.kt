@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -56,15 +57,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
-private val Bg = Color(0xFF101216)
-private val Panel = Color(0xFF1B1F25)
-private val Track = Color(0xFF252A32)
-private val TextC = Color(0xFFF1F3F5)
-private val Dim = Color(0xFF9AA3AE)
-private val Accent = Color(0xFF56A8FF)
-private val Rec = Color(0xFFFF5364)
-private val Play = Color(0xFF45D483)
-private val Warn = Color(0xFFFFC45C)
+private val Bg = Color(0xFF0B0B0B)
+private val Panel = Color(0xFF171717)
+private val Track = Color(0xFF242424)
+private val TextC = Color(0xFFF4F4F4)
+private val Dim = Color(0xFF929292)
+private val Accent = Color(0xFFE63232)
+private val Rec = Color(0xFFE63232)
+private val Play = Color(0xFFE8E8E8)
+private val Warn = Color(0xFFE63232)
 
 @Composable
 fun RemoteTheme(content: @Composable () -> Unit) {
@@ -85,7 +86,19 @@ fun RemoteScreen(link: Link, prefs: SharedPreferences) {
     val selectedStrip = feedback.selectedStrip
 
     Column(
-        Modifier.fillMaxSize().background(Bg).systemBarsPadding().padding(if (landscape) 8.dp else 10.dp),
+        Modifier.fillMaxSize().background(Bg).drawBehind {
+            val spacing = 18.dp.toPx()
+            val radius = 0.8.dp.toPx()
+            var y = spacing / 2
+            while (y < size.height) {
+                var x = spacing / 2
+                while (x < size.width) {
+                    drawCircle(Color(0xFF1B1B1B), radius, Offset(x, y))
+                    x += spacing
+                }
+                y += spacing
+            }
+        }.systemBarsPadding().padding(if (landscape) 8.dp else 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (landscape) {
@@ -187,7 +200,7 @@ fun RemoteScreen(link: Link, prefs: SharedPreferences) {
 @Composable
 private fun StatusChip(connected: Boolean, text: String, modifier: Modifier, onClick: () -> Unit) {
     Row(
-        modifier.clip(RoundedCornerShape(18.dp)).background(Panel)
+        modifier.clip(RoundedCornerShape(9.dp)).background(Panel)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -323,7 +336,7 @@ private fun FaderStrip(
     }
 
     Column(
-        modifier.clip(RoundedCornerShape(18.dp)).background(Panel).padding(10.dp),
+        modifier.clip(RoundedCornerShape(9.dp)).background(Panel).padding(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -403,10 +416,20 @@ private fun Fader(value: Int, onChange: (Int) -> Unit, modifier: Modifier, enabl
     } else Modifier
 
     Canvas(
-        modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF0D1014)).then(touchModifier)
+        modifier.clip(RoundedCornerShape(5.dp)).background(Color(0xFF101010)).then(touchModifier)
     ) {
         val position = size.height * (1f - value / 127f)
         drawRect(Accent.copy(alpha = 0.32f), size = Size(size.width, size.height))
+        var tickY = 8.dp.toPx()
+        val tickSpacing = 12.dp.toPx()
+        while (tickY < size.height) {
+            drawCircle(
+                Color(0xFF5A5A5A),
+                radius = 1.1.dp.toPx(),
+                center = Offset(size.width / 2, tickY)
+            )
+            tickY += tickSpacing
+        }
         drawRect(Accent, topLeft = Offset(0f, position), size = Size(size.width, size.height - position))
         val capHeight = 24.dp.toPx()
         val capTop = (position - capHeight / 2).coerceIn(0f, size.height - capHeight)
@@ -446,7 +469,7 @@ private fun PressButton(
     } else Modifier
 
     Box(
-        modifier.clip(RoundedCornerShape(14.dp))
+        modifier.clip(RoundedCornerShape(6.dp))
             .background(if (!enabled) Color(0xFF20242A) else if (lit) activeColor else Track)
             .then(touchModifier),
         contentAlignment = Alignment.Center

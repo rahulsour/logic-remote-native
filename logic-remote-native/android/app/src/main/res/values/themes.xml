@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.LogicRemote" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#111418</item>
+        <item name="android:windowBackground">#0B0B0B</item>
+        <item name="android:colorAccent">#E63232</item>
     </style>
 </resources>

@@ -9,8 +9,10 @@ BIN="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/LogicR
 APP="build/LogicRemote.app"
 rm -rf build
 mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/LogicRemote"
 cp Info.plist "$APP/Contents/Info.plist"
+cp Assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 # Ad-hoc signature so macOS will run it (not notarized).
 codesign --force --deep --sign - "$APP"

@@ -5,7 +5,7 @@ Control Logic Pro on your Mac from an Android phone. Two native apps:
 - **mac/**: a menu bar app (Swift). Creates paired virtual MIDI ports called "Logic Remote" for two-way communication with Logic Pro and listens for your phone.
 - **android/**: the controller app (Kotlin, Jetpack Compose). Finds the Mac automatically on your Wi-Fi.
 
-The phone provides a banked eight-channel Mackie Control mixer with a Master fader, per-track fader/Mute/Solo/Record Arm/Select, transport and cycle, assignment modes for track/send/pan/plugin/EQ/instrument, selected-strip V-Pot controls, automation modes, and marker controls.
+The phone provides a banked eight-channel Mackie Control mixer with a Master fader, per-track fader/Mute/Solo/Record Arm/Select, transport and cycle, assignment modes for track/send/pan/plugin/EQ/instrument, selected-strip V-Pot controls, automation modes, and marker controls. The Android UI and both app icons use a monochrome, dot-grid visual style with red control accents.
 
 ## Get the apps built (no Xcode or Android Studio needed)
 
